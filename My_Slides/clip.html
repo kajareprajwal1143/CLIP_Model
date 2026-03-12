@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CLIP — Learning Transferable Visual Models</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #030610;
+    --surface: #080f1e;
+    --card: #0d1628;
+    --border: #1a2a4a;
+    --cyan: #00e5ff;
+    --violet: #9b5de5;
+    --orange: #ff6b35;
+    --green: #00f5a0;
+    --text: #e8f0fe;
+    --muted: #6b7fa3;
+    --glow-cyan: 0 0 20px rgba(0,229,255,0.4);
+    --glow-violet: 0 0 20px rgba(155,93,229,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ── SLIDE SYSTEM ── */
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 48px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+  .slide.active {
+    opacity: 1;
+    pointer-events: all;
+  }
+
+  /* ── NAVIGATION ── */
+  .nav {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    z-index: 100;
+    background: rgba(8,15,30,0.8);
+    border: 1px solid var(--border);
+    padding: 10px 24px;
+    border-radius: 40px;
+    backdrop-filter: blur(12px);
+  }
+  .nav button {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    padding: 6px 18px;
+    border-radius: 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    transition: all 0.2s;
+  }
+  .nav button:hover { border-color: var(--cyan); color: var(--cyan); }
+  .slide-counter {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 60px;
+    text-align: center;
+  }
+  .progress-dots {
+    display: flex;
+    gap: 6px;
+  }
+  .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    transition: all 0.3s;
+    cursor: pointer;
+  }
+  .dot.active { background: var(--cyan); box-shadow: var(--glow-cyan); }
+
+  /* ── PRESENT BUTTON ── */
+  .present-btn {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    z-index: 200;
+    background: var(--cyan);
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 0 20px rgba(0,229,255,0.5);
+    transition: all 0.2s;
+  }
+  .present-btn:hover {
+    background: #fff;
+    box-shadow: 0 0 32px rgba(0,229,255,0.8);
+    transform: translateY(-1px);
+  }
+  .present-btn svg { width: 14px; height: 14px; }
+
+  /* hide button when in fullscreen */
+  :fullscreen .present-btn,
+  :-webkit-full-screen .present-btn,
+  :-moz-full-screen .present-btn {
+    display: none;
+  }
+
+  /* fullscreen polish */
+  :fullscreen body,
+  :-webkit-full-screen body,
+  :-moz-full-screen body {
+    background: var(--bg);
+  }
+
+  /* ── CANVAS BG ── */
+  #bg-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  /* ── TYPOGRAPHY ── */
+  .eyebrow {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--cyan);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-size: clamp(48px, 7vw, 86px);
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+  }
+  h2 {
+    font-size: clamp(30px, 4vw, 48px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  h3 { font-size: 20px; font-weight: 600; }
+  p { line-height: 1.7; color: var(--muted); }
+
+  .accent { color: var(--cyan); }
+  .accent-v { color: var(--violet); }
+  .accent-o { color: var(--orange); }
+  .accent-g { color: var(--green); }
+
+  /* ── CARDS ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity: 0.5;
+  }
+
+  /* ── SLIDE 1: TITLE ── */
+  #s1 { position: relative; }
+  .title-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 60px;
+    max-width: 1100px;
+    width: 100%;
+    align-items: center;
+    position: relative;
+    z-index: 2;
+  }
+  .title-left { }
+  .title-meta {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 24px;
+  }
+  .tag {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    border: 1px solid;
+    letter-spacing: 0.1em;
+  }
+  .tag-cyan { border-color: var(--cyan); color: var(--cyan); }
+  .tag-v { border-color: var(--violet); color: var(--violet); }
+  .tag-o { border-color: var(--orange); color: var(--orange); }
+
+  .hero-diagram {
+    position: relative;
+    height: 320px;
+  }
+  .diagram-node {
+    position: absolute;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .node-img {
+    width: 100px; height: 100px;
+    top: 50%; left: 0;
+    transform: translateY(-50%);
+    background: linear-gradient(135deg, #0d1628, #1a2a4a);
+    border: 1px solid var(--cyan);
+    box-shadow: var(--glow-cyan);
+    color: var(--cyan);
+    flex-direction: column;
+    gap: 6px;
+    animation: pulse-node 3s ease-in-out infinite;
+  }
+  .node-txt {
+    width: 100px; height: 100px;
+    top: 50%; right: 0;
+    transform: translateY(-50%);
+    background: linear-gradient(135deg, #0d1628, #1a0d28);
+    border: 1px solid var(--violet);
+    box-shadow: var(--glow-violet);
+    color: var(--violet);
+    flex-direction: column;
+    gap: 6px;
+    animation: pulse-node 3s ease-in-out infinite 1.5s;
+  }
+  .node-embed {
+    width: 80px; height: 80px;
+    background: rgba(0,229,255,0.1);
+    border: 1px solid rgba(0,229,255,0.3);
+    border-radius: 8px;
+    font-size: 10px;
+    color: var(--cyan);
+    top: 30%; left: 50%;
+    transform: translate(-50%,-50%);
+  }
+  .node-embed2 {
+    width: 80px; height: 80px;
+    background: rgba(155,93,229,0.1);
+    border: 1px solid rgba(155,93,229,0.3);
+    border-radius: 8px;
+    font-size: 10px;
+    color: var(--violet);
+    top: 70%; left: 50%;
+    transform: translate(-50%,-50%);
+  }
+  svg.lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  @keyframes pulse-node {
+    0%, 100% { box-shadow: 0 0 20px rgba(0,229,255,0.4); }
+    50% { box-shadow: 0 0 40px rgba(0,229,255,0.7); }
+  }
+  @keyframes dash-flow {
+    to { stroke-dashoffset: -40; }
+  }
+
+  /* ── SLIDE 2: APPROACH ── */
+  .approach-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    max-width: 960px;
+    width: 100%;
+    margin-top: 32px;
+  }
+  .approach-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 24px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.3s, border-color 0.3s;
+  }
+  .approach-card:hover { transform: translateY(-4px); }
+  .approach-card:nth-child(1):hover { border-color: var(--cyan); }
+  .approach-card:nth-child(2):hover { border-color: var(--violet); }
+  .approach-card:nth-child(3):hover { border-color: var(--orange); }
+  .step-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    margin-bottom: 16px;
+  }
+  .step-icon {
+    font-size: 40px;
+    margin-bottom: 14px;
+    display: block;
+  }
+  .approach-card h3 { font-size: 16px; margin-bottom: 10px; }
+  .approach-card p { font-size: 13px; line-height: 1.6; }
+
+  /* ── SLIDE 3: CONTRASTIVE ── */
+  .contrastive-wrap {
+    max-width: 960px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 40px;
+    align-items: center;
+    margin-top: 24px;
+  }
+  .matrix-container {
+    position: relative;
+  }
+  .matrix-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+  }
+  .cell {
+    aspect-ratio: 1;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    transition: all 0.3s;
+  }
+  .cell-diag {
+    background: var(--cyan);
+    color: #000;
+    font-weight: 700;
+    animation: cell-glow 2s ease-in-out infinite;
+  }
+  .cell-off {
+    background: rgba(26,42,74,0.4);
+    color: var(--muted);
+  }
+  @keyframes cell-glow {
+    0%, 100% { box-shadow: 0 0 8px rgba(0,229,255,0.6); }
+    50% { box-shadow: 0 0 16px rgba(0,229,255,1); }
+  }
+
+  /* ── SLIDE 4: RESULTS ── */
+  .results-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    max-width: 960px;
+    width: 100%;
+    margin-top: 32px;
+  }
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    text-align: center;
+  }
+  .stat-big {
+    font-family: 'Space Mono', monospace;
+    font-size: clamp(36px, 5vw, 56px);
+    font-weight: 700;
+    line-height: 1;
+    margin-bottom: 8px;
+  }
+  .stat-label { font-size: 13px; color: var(--muted); line-height: 1.4; }
+
+  .bar-chart {
+    margin-top: 24px;
+  }
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .bar-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    width: 100px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .bar-track {
+    flex: 1;
+    height: 20px;
+    background: rgba(26,42,74,0.5);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    padding-left: 8px;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    width: 0;
+    transition: width 1.2s cubic-bezier(0.4,0,0.2,1);
+  }
+  .bar-fill.animated { }
+
+  /* ── SLIDE 5: ZERO-SHOT ── */
+  .zs-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    max-width: 1000px;
+    width: 100%;
+    margin-top: 28px;
+  }
+  .zs-chart {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+  }
+  .dataset-bars { }
+  .ds-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 8px;
+    gap: 10px;
+  }
+  .ds-name {
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    color: var(--muted);
+    width: 90px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .ds-bar-wrap {
+    flex: 1;
+    display: flex;
+    gap: 3px;
+  }
+  .ds-bar {
+    height: 14px;
+    border-radius: 2px;
+    transition: width 1s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  /* ── SLIDE 6: ROBUSTNESS ── */
+  .robust-layout {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 36px;
+    max-width: 1000px;
+    width: 100%;
+    margin-top: 24px;
+    align-items: start;
+  }
+  .scatter-wrap {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+  }
+
+  /* ── SLIDE 7: SCALE ── */
+  .scale-layout {
+    max-width: 900px;
+    width: 100%;
+    margin-top: 28px;
+  }
+  .scale-chart {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+  }
+
+  /* ── SLIDE 8: LIMITATIONS ── */
+  .lim-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    max-width: 840px;
+    width: 100%;
+    margin-top: 28px;
+  }
+  .lim-item {
+    display: flex;
+    gap: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .lim-icon { font-size: 22px; flex-shrink: 0; margin-top: 2px; }
+  .lim-text h4 { font-size: 14px; margin-bottom: 4px; font-weight: 600; }
+  .lim-text p { font-size: 12px; line-height: 1.5; }
+
+  /* ── SLIDE 9: IMPACT ── */
+  .impact-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    max-width: 900px;
+    width: 100%;
+    margin-top: 28px;
+  }
+
+  /* ── SLIDE 10: CONCLUSION ── */
+  .conclusion-wrap {
+    max-width: 800px;
+    text-align: center;
+    position: relative;
+    z-index: 2;
+  }
+  .conclusion-wrap h2 { font-size: 52px; margin-bottom: 24px; }
+  .conclusion-wrap p { font-size: 17px; max-width: 620px; margin: 0 auto 32px; }
+  .key-takeaways {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 28px;
+  }
+  .takeaway-pill {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* ── ANIMATED BACKGROUND PARTICLES ── */
+  .particle {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: float-particle linear infinite;
+    opacity: 0;
+  }
+  @keyframes float-particle {
+    0% { transform: translateY(100vh) scale(0); opacity: 0; }
+    10% { opacity: 0.6; }
+    90% { opacity: 0.2; }
+    100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+  }
+
+  /* ── ENTRY ANIMATIONS ── */
+  .slide.active .animate-in {
+    animation: slide-up 0.7s cubic-bezier(0.16,1,0.3,1) forwards;
+  }
+  .slide.active .animate-in:nth-child(1) { animation-delay: 0.1s; }
+  .slide.active .animate-in:nth-child(2) { animation-delay: 0.25s; }
+  .slide.active .animate-in:nth-child(3) { animation-delay: 0.4s; }
+  .slide.active .animate-in:nth-child(4) { animation-delay: 0.55s; }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-in { opacity: 0; }
+
+  /* prompt template box */
+  .prompt-box {
+    background: rgba(0,0,0,0.4);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    color: var(--green);
+    margin: 12px 0;
+    letter-spacing: 0.02em;
+  }
+
+  .divider {
+    width: 48px;
+    height: 2px;
+    background: var(--cyan);
+    margin: 16px 0;
+    box-shadow: var(--glow-cyan);
+  }
+
+  /* slide specific positioning */
+  #s1 .title-right { display: flex; align-items: center; justify-content: center; }
+  .icon-large { font-size: 56px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<button class="present-btn" id="present-btn">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+  </svg>
+  PRESENT
+</button>
+
+<!-- ── SLIDE 1: TITLE ── -->
+<div class="slide active" id="s1">
+  <div class="title-layout">
+    <div class="title-left">
+      <div class="eyebrow animate-in">OpenAI · 2021 · arXiv:2103.00020</div>
+      <h1 class="animate-in">
+        <span class="accent">CLIP</span><br>
+        Learning<br>Transferable<br>Visual Models
+      </h1>
+      <div class="animate-in" style="margin-top:20px;color:var(--muted);font-size:15px;max-width:380px;line-height:1.6;">
+        Training image representations using natural language supervision — enabling zero-shot transfer to downstream tasks.
+      </div>
+      <div class="title-meta animate-in">
+        <span class="tag tag-cyan">Contrastive Learning</span>
+        <span class="tag tag-v">Zero-Shot Transfer</span>
+        <span class="tag tag-o">400M Image-Text Pairs</span>
+      </div>
+    </div>
+    <div class="title-right animate-in">
+      <div class="hero-diagram">
+        <svg class="lines" viewBox="0 0 300 320">
+          <!-- img encoder to embed1 -->
+          <line x1="100" y1="160" x2="140" y2="96" stroke="rgba(0,229,255,0.4)" stroke-width="1.5" stroke-dasharray="6,4">
+            <animate attributeName="stroke-dashoffset" values="0;-40" dur="1.5s" repeatCount="indefinite"/>
+          </line>
+          <!-- img encoder to embed2 -->
+          <line x1="100" y1="160" x2="140" y2="224" stroke="rgba(0,229,255,0.25)" stroke-width="1" stroke-dasharray="4,4">
+            <animate attributeName="stroke-dashoffset" values="0;-40" dur="2s" repeatCount="indefinite"/>
+          </line>
+          <!-- txt encoder to embed1 -->
+          <line x1="200" y1="160" x2="160" y2="96" stroke="rgba(155,93,229,0.4)" stroke-width="1.5" stroke-dasharray="6,4">
+            <animate attributeName="stroke-dashoffset" values="0;-40" dur="1.5s" repeatCount="indefinite"/>
+          </line>
+          <!-- txt encoder to embed2 -->
+          <line x1="200" y1="160" x2="160" y2="224" stroke="rgba(155,93,229,0.25)" stroke-width="1" stroke-dasharray="4,4">
+            <animate attributeName="stroke-dashoffset" values="0;-40" dur="2s" repeatCount="indefinite"/>
+          </line>
+          <!-- similarity arrows -->
+          <path d="M152,88 Q150,68 152,56" stroke="rgba(0,245,160,0.6)" stroke-width="1.5" fill="none" stroke-dasharray="4,3">
+            <animate attributeName="stroke-dashoffset" values="0;-20" dur="1s" repeatCount="indefinite"/>
+          </path>
+        </svg>
+        <div class="diagram-node node-img">
+          <span class="icon-large">🖼️</span>
+          Image<br>Encoder
+        </div>
+        <div class="diagram-node node-txt">
+          <span class="icon-large">📝</span>
+          Text<br>Encoder
+        </div>
+        <div class="diagram-node node-embed" style="font-size:9px;text-align:center;padding:8px;">
+          I<sub>e</sub><br><span style="color:var(--green);font-size:8px;">cosine↑</span>
+        </div>
+        <div class="diagram-node node-embed2" style="font-size:9px;text-align:center;padding:8px;">
+          T<sub>e</sub><br><span style="color:var(--muted);font-size:8px;">cosine↓</span>
+        </div>
+        <!-- Authors -->
+        <div style="position:absolute;bottom:-20px;left:0;right:0;text-align:center;font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);">
+          Radford, Kim, Hallacy, Ramesh et al.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 2: APPROACH ── -->
+<div class="slide" id="s2">
+  <div style="max-width:960px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">The Approach</div>
+    <h2 class="animate-in">How <span class="accent">CLIP</span> works</h2>
+    <p class="animate-in" style="max-width:520px;margin-top:8px;">Three-stage pipeline turning natural language supervision into a powerful zero-shot classifier.</p>
+    <div class="approach-grid">
+      <div class="approach-card animate-in">
+        <div class="step-num" style="color:var(--cyan);">STEP 01</div>
+        <span class="step-icon">🔗</span>
+        <h3>Contrastive Pre-Training</h3>
+        <p>Given N image-text pairs, train encoders to maximize cosine similarity of N real pairs while minimizing N²−N incorrect pairs via symmetric cross-entropy.</p>
+        <div class="prompt-box" style="margin-top:14px;font-size:10px;">loss = (loss_i + loss_t) / 2</div>
+      </div>
+      <div class="approach-card animate-in">
+        <div class="step-num" style="color:var(--violet);">STEP 02</div>
+        <span class="step-icon">🏷️</span>
+        <h3>Create Text Classifiers</h3>
+        <p>At test time, embed class names into text descriptions. The text encoder synthesizes a zero-shot linear classifier from natural language.</p>
+        <div class="prompt-box" style="margin-top:14px;font-size:10px;color:var(--violet);">"A photo of a {label}."</div>
+      </div>
+      <div class="approach-card animate-in">
+        <div class="step-num" style="color:var(--orange);">STEP 03</div>
+        <span class="step-icon">⚡</span>
+        <h3>Zero-Shot Prediction</h3>
+        <p>Compute image embedding, find cosine similarity against all text embeddings, normalize via softmax. No task-specific training needed.</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;">
+          <span class="tag tag-cyan" style="font-size:9px;">ImageNet</span>
+          <span class="tag tag-v" style="font-size:9px;">OCR</span>
+          <span class="tag tag-o" style="font-size:9px;">Videos</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 3: CONTRASTIVE LEARNING ── -->
+<div class="slide" id="s3">
+  <div style="max-width:960px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Training Objective</div>
+    <h2 class="animate-in">Contrastive <span class="accent">Matrix</span></h2>
+    <div class="contrastive-wrap">
+      <div class="animate-in">
+        <div class="matrix-label">N×N SIMILARITY MATRIX — DIAGONAL MAXIMIZED</div>
+        <div class="matrix-grid" id="matrix">
+        </div>
+        <div style="margin-top:16px;display:flex;gap:16px;align-items:center;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:12px;height:12px;background:var(--cyan);border-radius:2px;"></div>
+            <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);">Matched pair (maximize)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:12px;height:12px;background:rgba(26,42,74,0.6);border-radius:2px;border:1px solid var(--border)"></div>
+            <span style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);">Unmatched (minimize)</span>
+          </div>
+        </div>
+        <div style="margin-top:20px;" class="card">
+          <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--cyan);margin-bottom:8px;">PSEUDOCODE</div>
+          <div style="font-family:'Space Mono',monospace;font-size:11px;line-height:1.8;color:var(--text);">
+            I_e = l2_normalize(I_f @ W_i)<br>
+            T_e = l2_normalize(T_f @ W_t)<br>
+            logits = I_e @ T_e.T * exp(τ)<br>
+            <span style="color:var(--green);">→ symmetric cross-entropy loss</span>
+          </div>
+        </div>
+      </div>
+      <div class="animate-in" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;">Dataset Scale</h3>
+          <div style="font-family:'Space Mono',monospace;">
+            <div style="font-size:32px;color:var(--cyan);font-weight:700;">400M</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px;">(image, text) pairs<br>WebImageText (WIT)</div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;">Batch Size</h3>
+          <div style="font-family:'Space Mono',monospace;font-size:32px;color:var(--violet);font-weight:700;">32,768</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">mixed precision training<br>gradient checkpointing</div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;">Efficiency Gains</h3>
+          <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);line-height:1.8;">
+            <span style="color:var(--green);">3×</span> over BoW prediction<br>
+            <span style="color:var(--orange);">4×</span> over contrastive BoW<br>
+            <span style="color:var(--cyan);">vs.</span> Transformer LM baseline
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 4: KEY RESULTS ── -->
+<div class="slide" id="s4">
+  <div style="max-width:960px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Key Results</div>
+    <h2 class="animate-in">Zero-Shot <span class="accent">Performance</span></h2>
+    <div class="results-grid">
+      <div class="stat-card animate-in">
+        <div class="stat-big" style="color:var(--cyan);" id="stat1">0%</div>
+        <div class="stat-label">Zero-shot ImageNet accuracy<br><span style="color:var(--green);">vs. 11.5% prior SOTA (Li et al. 2017)</span></div>
+      </div>
+      <div class="stat-card animate-in">
+        <div class="stat-big" style="color:var(--violet);" id="stat2">0%</div>
+        <div class="stat-label">Top-5 accuracy on ImageNet<br><span style="color:var(--green);">matching Inception-V4</span></div>
+      </div>
+      <div class="stat-card animate-in">
+        <div class="stat-big" style="color:var(--orange);" id="stat3">0/27</div>
+        <div class="stat-label">Datasets where CLIP beats supervised ResNet-50 baseline</div>
+      </div>
+    </div>
+    <div class="bar-chart animate-in" style="max-width:700px;margin:24px auto 0;">
+      <div class="card">
+        <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--muted);margin-bottom:16px;letter-spacing:0.1em;">IMAGENET ACCURACY COMPARISON (ZERO-SHOT)</div>
+        <div class="bar-row">
+          <div class="bar-label">Visual N-Grams</div>
+          <div class="bar-track"><div class="bar-fill" style="background:rgba(107,127,163,0.5);color:var(--muted);" data-width="13">11.5%</div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">ResNet-50</div>
+          <div class="bar-track"><div class="bar-fill" style="background:rgba(155,93,229,0.4);color:var(--violet);" data-width="86">76.2% (supervised)</div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label">CLIP (zero-shot)</div>
+          <div class="bar-track"><div class="bar-fill" style="background:linear-gradient(90deg,var(--cyan),var(--green));color:#000;" data-width="86">76.2%</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 5: ZERO-SHOT BREAKDOWN ── -->
+<div class="slide" id="s5">
+  <div style="max-width:1000px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Dataset-Level Analysis</div>
+    <h2 class="animate-in">Zero-Shot vs. <span class="accent">Supervised Baseline</span></h2>
+    <div class="zs-layout">
+      <div class="zs-chart animate-in">
+        <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:14px;letter-spacing:0.1em;">ΔSCORE VS LINEAR PROBE ON RESNET-50</div>
+        <div id="zs-bars"></div>
+      </div>
+      <div class="animate-in" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <h3 style="font-size:14px;margin-bottom:10px;">✅ Where CLIP Excels</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+            <div>🚗 Stanford Cars <span style="color:var(--green);">+28.9%</span></div>
+            <div>🌍 Country211 <span style="color:var(--green);">+23.2%</span></div>
+            <div>🍔 Food101 <span style="color:var(--green);">+22.5%</span></div>
+            <div>🎬 Kinetics700 <span style="color:var(--green);">+14.5%</span></div>
+            <div>📝 SST2 <span style="color:var(--green);">+12.4%</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:14px;margin-bottom:10px;">❌ Where CLIP Struggles</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+            <div>🛰️ EuroSAT <span style="color:var(--orange);">-37.1%</span></div>
+            <div>🚦 KITTI Dist. <span style="color:var(--orange);">-34.0%</span></div>
+            <div>🔬 PatchCamelyon <span style="color:var(--orange);">-19.5%</span></div>
+            <div>🚸 GTSRB <span style="color:var(--orange);">-18.4%</span></div>
+          </div>
+        </div>
+        <div class="card" style="background:rgba(0,229,255,0.05);border-color:rgba(0,229,255,0.3);">
+          <div style="font-size:12px;color:var(--text);line-height:1.6;">
+            Zero-shot CLIP wins on <span style="color:var(--cyan);font-weight:700;">16 of 27</span> datasets despite using <span style="color:var(--cyan);">zero</span> task-specific training data.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 6: ROBUSTNESS ── -->
+<div class="slide" id="s6">
+  <div style="max-width:1000px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Distribution Shift</div>
+    <h2 class="animate-in">Robustness to <span class="accent">Natural Shifts</span></h2>
+    <div class="robust-layout">
+      <div class="animate-in">
+        <div class="scatter-wrap">
+          <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:14px;letter-spacing:0.1em;">IMAGENET-SHIFTED DATASETS — ZERO-SHOT CLIP VS RESNET-101</div>
+          <canvas id="scatter-canvas" width="400" height="280" style="width:100%;height:auto;"></canvas>
+        </div>
+      </div>
+      <div class="animate-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card">
+          <h3 style="font-size:14px;margin-bottom:12px;">Gap Reduction</h3>
+          <div id="robust-bars"></div>
+        </div>
+        <div class="card" style="background:rgba(0,245,160,0.04);border-color:rgba(0,245,160,0.3);">
+          <div style="font-size:13px;line-height:1.7;color:var(--text);">
+            Zero-shot CLIP shrinks the <span style="color:var(--green);">robustness gap</span> by up to <span style="color:var(--green);font-weight:700;font-family:'Space Mono',monospace;">75%</span> compared to supervised ImageNet models.
+          </div>
+        </div>
+        <div class="card">
+          <div style="font-size:12px;color:var(--muted);line-height:1.7;">
+            Adapting CLIP to ImageNet increases accuracy by <span style="color:var(--cyan);">9.2%</span> but slightly <em>reduces</em> average robustness — suggesting gains from fitting spurious correlations.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 7: SCALE ── -->
+<div class="slide" id="s7">
+  <div style="max-width:860px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Scaling Laws</div>
+    <h2 class="animate-in">Performance Scales <span class="accent">Predictably</span></h2>
+    <p class="animate-in" style="margin-top:8px;max-width:560px;">Zero-shot error follows a log-log linear scaling trend across a 44× range of compute — similar to GPT scaling laws.</p>
+    <div class="scale-layout animate-in" style="margin-top:24px;">
+      <div class="scale-chart">
+        <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:16px;letter-spacing:0.1em;">MODEL SIZE VS AVERAGE ZERO-SHOT ERROR (39 EVALUATIONS)</div>
+        <canvas id="scale-canvas" width="720" height="300" style="width:100%;height:auto;"></canvas>
+      </div>
+    </div>
+    <div class="animate-in" style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:20px;">
+      <div class="card" style="text-align:center;padding:14px 10px;">
+        <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--cyan);">RN50</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">6.1 GFLOPs</div>
+      </div>
+      <div class="card" style="text-align:center;padding:14px 10px;">
+        <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--cyan);">RN101</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">9.9 GFLOPs</div>
+      </div>
+      <div class="card" style="text-align:center;padding:14px 10px;">
+        <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--violet);">RN50x4</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">21.5 GFLOPs</div>
+      </div>
+      <div class="card" style="text-align:center;padding:14px 10px;">
+        <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--orange);">RN50x16</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">75.3 GFLOPs</div>
+      </div>
+      <div class="card" style="text-align:center;padding:14px 10px;border-color:rgba(0,245,160,0.4);">
+        <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--green);">RN50x64</div>
+        <div style="font-size:10px;color:var(--muted);margin-top:4px;">265.9 GFLOPs</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 8: LIMITATIONS ── -->
+<div class="slide" id="s8">
+  <div style="max-width:860px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Honest Assessment</div>
+    <h2 class="animate-in">Known <span class="accent-o">Limitations</span></h2>
+    <div class="lim-grid">
+      <div class="lim-item animate-in">
+        <div class="lim-icon">🔢</div>
+        <div class="lim-text">
+          <h4>Compute Requirements</h4>
+          <p>~1000× more compute needed for overall SOTA. Current hardware makes this infeasible.</p>
+        </div>
+      </div>
+      <div class="lim-item animate-in">
+        <div class="lim-icon">🔬</div>
+        <div class="lim-text">
+          <h4>Specialized Tasks</h4>
+          <p>Struggles with fine-grained aircraft, flower species, tumor detection, counting objects.</p>
+        </div>
+      </div>
+      <div class="lim-item animate-in">
+        <div class="lim-icon">🔤</div>
+        <div class="lim-text">
+          <h4>MNIST (88%)</h4>
+          <p>Handwritten digits outsmarted by simple logistic regression on raw pixels — data gap.</p>
+        </div>
+      </div>
+      <div class="lim-item animate-in">
+        <div class="lim-icon">📊</div>
+        <div class="lim-text">
+          <h4>Poor Data Efficiency</h4>
+          <p>Trains on 12.8B images over 32 epochs. Does not address underlying sample efficiency problem.</p>
+        </div>
+      </div>
+      <div class="lim-item animate-in">
+        <div class="lim-icon">🎯</div>
+        <div class="lim-text">
+          <h4>Closed Vocabulary</h4>
+          <p>Must choose from concepts in the zero-shot classifier. Less flexible than image captioning.</p>
+        </div>
+      </div>
+      <div class="lim-item animate-in">
+        <div class="lim-icon">📐</div>
+        <div class="lim-text">
+          <h4>Few-Shot Gap</h4>
+          <p>Counter-intuitive drop transitioning from zero-shot to few-shot. Unlike human behavior.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 9: BROADER IMPACTS ── -->
+<div class="slide" id="s9">
+  <div style="max-width:900px;width:100%;position:relative;z-index:2;">
+    <div class="eyebrow animate-in">Broader Impacts</div>
+    <h2 class="animate-in">Ethics &amp; <span class="accent-v">Society</span></h2>
+    <div class="impact-layout">
+      <div class="animate-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;color:var(--orange);">⚠️ Bias Findings</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+            <div>• 4.9% of faces classified as <strong style="color:var(--text);">non-human</strong></div>
+            <div>• Black faces: <strong style="color:var(--orange);">~14%</strong> misclassified rate</div>
+            <div>• 16.5% male images → crime-related labels</div>
+            <div>• Gender-skewed occupational associations</div>
+            <div>• Class design heavily influences bias</div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;color:var(--cyan);">🔍 Surveillance</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+            CCTV coarse classification: <span style="color:var(--green);">91.8%</span> accuracy. Drops to <span style="color:var(--orange);">51.1%</span> on fine-grained stress test. Celebrity recognition at <span style="color:var(--cyan);">59.2%</span> top-1 from 100 classes.
+          </div>
+        </div>
+      </div>
+      <div class="animate-in" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card" style="background:rgba(155,93,229,0.04);border-color:rgba(155,93,229,0.3);">
+          <h3 style="font-size:15px;margin-bottom:10px;color:var(--violet);">🛡️ Mitigation Paths</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.8;">
+            <div>• Careful class design with context labels</div>
+            <div>• Adding 'child' category reduced misclassification significantly</div>
+            <div>• Community exploration of capabilities</div>
+            <div>• Context-specific deployment evaluation</div>
+            <div>• Policy-maker awareness for sensitive tasks</div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="font-size:15px;margin-bottom:10px;">🔓 Positive Potential</h3>
+          <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+            Image retrieval by text query, custom classifiers without retraining, flexible zero-shot deployment across novel domains with no labeled data.
+          </div>
+        </div>
+        <div class="card" style="background:rgba(0,229,255,0.04);">
+          <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--cyan);">KEY LESSON</div>
+          <div style="font-size:12px;color:var(--text);margin-top:6px;line-height:1.6;">Class design is a key determiner of model performance <em>and</em> of how biases manifest in deployment.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── SLIDE 10: CONCLUSION ── -->
+<div class="slide" id="s10">
+  <div class="conclusion-wrap" style="position:relative;z-index:2;">
+    <div class="eyebrow animate-in" style="text-align:center;">Conclusion</div>
+    <h2 class="animate-in" style="font-size:52px;text-align:center;">
+      The Future of<br><span class="accent">Vision-Language</span>
+    </h2>
+    <p class="animate-in" style="font-size:15px;max-width:600px;margin:16px auto 0;text-align:center;">
+      CLIP demonstrates that task-agnostic web-scale pre-training transfers the NLP playbook to computer vision — unlocking zero-shot capabilities competitive with supervised models.
+    </p>
+    <div class="key-takeaways animate-in">
+      <div class="takeaway-pill"><span class="accent">76.2%</span> zero-shot ImageNet</div>
+      <div class="takeaway-pill"><span class="accent-v">400M</span> training pairs</div>
+      <div class="takeaway-pill"><span class="accent-g">30+</span> datasets evaluated</div>
+      <div class="takeaway-pill"><span class="accent-o">75%</span> robustness gap closed</div>
+    </div>
+    <div class="animate-in" style="margin-top:32px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap;">
+      <div class="card" style="padding:14px 20px;text-align:center;max-width:200px;">
+        <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:6px;">OPEN SOURCE</div>
+        <div style="font-size:12px;color:var(--cyan);">github.com/OpenAI/CLIP</div>
+      </div>
+      <div class="card" style="padding:14px 20px;text-align:center;max-width:200px;">
+        <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:6px;">ARCHITECTURE</div>
+        <div style="font-size:12px;color:var(--violet);">ResNet + ViT encoders</div>
+      </div>
+      <div class="card" style="padding:14px 20px;text-align:center;max-width:200px;">
+        <div style="font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:6px;">BEST MODEL</div>
+        <div style="font-size:12px;color:var(--green);">ViT-L/14@336px</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── NAVIGATION ── -->
+<div class="nav">
+  <button id="prev-btn">← PREV</button>
+  <div class="progress-dots" id="dots"></div>
+  <div class="slide-counter" id="counter">1 / 10</div>
+  <button id="next-btn">NEXT →</button>
+</div>
+
+<script>
+// ── PARTICLES ──
+(function() {
+  const colors = ['#00e5ff','#9b5de5','#00f5a0','#ff6b35'];
+  for(let i=0;i<25;i++){
+    const p = document.createElement('div');
+    p.className='particle';
+    const size = 2+Math.random()*4;
+    p.style.cssText=`
+      width:${size}px;height:${size}px;
+      background:${colors[Math.floor(Math.random()*colors.length)]};
+      left:${Math.random()*100}%;
+      animation-duration:${8+Math.random()*15}s;
+      animation-delay:${Math.random()*10}s;
+    `;
+    document.body.appendChild(p);
+  }
+})();
+
+// ── CANVAS BACKGROUND ──
+(function() {
+  const canvas = document.getElementById('bg-canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, nodes=[];
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  for(let i=0;i<50;i++) nodes.push({
+    x:Math.random()*1600, y:Math.random()*900,
+    vx:(Math.random()-0.5)*0.3, vy:(Math.random()-0.5)*0.3
+  });
+  function draw() {
+    ctx.clearRect(0,0,W,H);
+    nodes.forEach(n => {
+      n.x += n.vx; n.y += n.vy;
+      if(n.x<0||n.x>W) n.vx*=-1;
+      if(n.y<0||n.y>H) n.vy*=-1;
+    });
+    nodes.forEach((a,i) => nodes.slice(i+1).forEach(b => {
+      const d = Math.hypot(a.x-b.x,a.y-b.y);
+      if(d<120) {
+        ctx.strokeStyle = `rgba(0,229,255,${0.15*(1-d/120)})`;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+      }
+    }));
+    nodes.forEach(n => {
+      ctx.fillStyle = 'rgba(0,229,255,0.3)';
+      ctx.beginPath(); ctx.arc(n.x,n.y,1.5,0,Math.PI*2); ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// ── SLIDE SYSTEM ──
+const slides = document.querySelectorAll('.slide');
+const dotsContainer = document.getElementById('dots');
+let current = 0;
+
+slides.forEach((_,i) => {
+  const dot = document.createElement('div');
+  dot.className = 'dot' + (i===0?' active':'');
+  dot.onclick = () => goTo(i);
+  dotsContainer.appendChild(dot);
+});
+
+function goTo(idx) {
+  slides[current].classList.remove('active');
+  dotsContainer.children[current].classList.remove('active');
+  current = idx;
+  slides[current].classList.add('active');
+  dotsContainer.children[current].classList.add('active');
+  document.getElementById('counter').textContent = `${current+1} / ${slides.length}`;
+  onSlideEnter(current);
+}
+
+document.getElementById('next-btn').onclick = () => { if(current<slides.length-1) goTo(current+1); };
+document.getElementById('prev-btn').onclick = () => { if(current>0) goTo(current-1); };
+document.addEventListener('keydown', e => {
+  if(e.key==='ArrowRight'||e.key===' ') { if(current<slides.length-1) goTo(current+1); }
+  if(e.key==='ArrowLeft') { if(current>0) goTo(current-1); }
+});
+
+// ── MATRIX (slide 3) ──
+function buildMatrix() {
+  const grid = document.getElementById('matrix');
+  if(!grid) return;
+  grid.innerHTML='';
+  const vals = [
+    ['+0.9','-0.1','-0.3','-0.2','-0.4'],
+    ['-0.2','+0.8','-0.1','-0.3','-0.1'],
+    ['-0.1','-0.3','+0.9','-0.2','-0.3'],
+    ['-0.3','-0.1','-0.2','+0.8','-0.1'],
+    ['-0.2','-0.3','-0.1','-0.1','+0.9'],
+  ];
+  vals.forEach((row,r) => row.forEach((v,c) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell ' + (r===c?'cell-diag':'cell-off');
+    cell.textContent = v;
+    cell.style.animationDelay = (r===c ? `${r*0.4}s` : '');
+    grid.appendChild(cell);
+  }));
+}
+
+// ── BARS ANIMATION ──
+function animateBars() {
+  document.querySelectorAll('.bar-fill[data-width]').forEach(el => {
+    setTimeout(() => {
+      el.style.width = el.dataset.width + '%';
+    }, 300);
+  });
+}
+
+// ── STATS ANIMATION ──
+function animateStats() {
+  function countUp(el, target, suffix, duration) {
+    let start = 0, startTime = null;
+    function step(ts) {
+      if(!startTime) startTime = ts;
+      const p = Math.min((ts-startTime)/duration, 1);
+      const val = Math.floor(p * target);
+      el.textContent = val + suffix;
+      if(p<1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  const s1 = document.getElementById('stat1');
+  const s2 = document.getElementById('stat2');
+  const s3 = document.getElementById('stat3');
+  if(s1) countUp(s1, 76, '%', 1200);
+  if(s2) countUp(s2, 95, '%', 1000);
+  if(s3) { let i=0; const t=setInterval(()=>{ s3.textContent=(++i)+'/27'; if(i>=16)clearInterval(t); },70); }
+}
+
+// ── ZERO-SHOT DATASET BARS ──
+function buildZSBars() {
+  const container = document.getElementById('zs-bars');
+  if(!container) return;
+  const data = [
+    { name:'StanfordCars', clip:29, rs:-1 },
+    { name:'Country211', clip:23, rs:-1 },
+    { name:'Food101', clip:23, rs:-1 },
+    { name:'Kinetics700', clip:15, rs:-1 },
+    { name:'SST2', clip:12, rs:-1 },
+    { name:'ImageNet', clip:2, rs:-1 },
+    { name:'Flowers102', clip:-1, rs:13 },
+    { name:'GTSRB', clip:-1, rs:18 },
+    { name:'EuroSAT', clip:-1, rs:37 },
+  ];
+  container.innerHTML = '';
+  data.forEach(d => {
+    const row = document.createElement('div');
+    row.className = 'ds-row';
+    row.innerHTML = `
+      <div class="ds-name">${d.name}</div>
+      <div class="ds-bar-wrap">
+        ${d.clip>0 ? `<div class="ds-bar" style="background:var(--cyan);width:0;height:14px;border-radius:2px;" data-target="${d.clip*2}"></div>` : ''}
+        ${d.rs>0 ? `<div class="ds-bar" style="background:var(--orange);width:0;height:14px;border-radius:2px;" data-target="${d.rs*2}"></div>` : ''}
+      </div>
+      <div style="font-family:'Space Mono',monospace;font-size:9px;color:${d.clip>0?'var(--green)':'var(--orange)'};">${d.clip>0?'+'+d.clip:'−'+d.rs}%</div>
+    `;
+    container.appendChild(row);
+  });
+  setTimeout(() => {
+    container.querySelectorAll('.ds-bar[data-target]').forEach(b => {
+      b.style.transition='width 1s ease';
+      b.style.width = b.dataset.target + 'px';
+    });
+  }, 400);
+}
+
+// ── ROBUSTNESS BARS ──
+function buildRobustBars() {
+  const c = document.getElementById('robust-bars');
+  if(!c) return;
+  const data = [
+    { name:'ImageNet-R', clip:88.9, rs:37.7, delta:'+51.2%' },
+    { name:'ObjectNet', clip:72.3, rs:32.6, delta:'+39.7%' },
+    { name:'IN-Sketch', clip:60.2, rs:25.2, delta:'+35.0%' },
+    { name:'ImageNet-A', clip:77.1, rs:2.7, delta:'+74.4%' },
+  ];
+  c.innerHTML = '';
+  data.forEach(d => {
+    c.innerHTML += `
+      <div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-bottom:4px;">
+          <span>${d.name}</span><span style="color:var(--green);">${d.delta}</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:3px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:40px;font-family:'Space Mono',monospace;font-size:8px;color:var(--muted);">CLIP</div>
+            <div style="flex:1;height:8px;background:rgba(26,42,74,0.5);border-radius:2px;overflow:hidden;">
+              <div style="width:0;height:100%;background:var(--cyan);border-radius:2px;transition:width 1s ease;" data-w="${d.clip}"></div>
+            </div>
+            <div style="font-family:'Space Mono',monospace;font-size:8px;color:var(--cyan);width:30px;">${d.clip}%</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div style="width:40px;font-family:'Space Mono',monospace;font-size:8px;color:var(--muted);">RN-101</div>
+            <div style="flex:1;height:8px;background:rgba(26,42,74,0.5);border-radius:2px;overflow:hidden;">
+              <div style="width:0;height:100%;background:var(--violet);border-radius:2px;transition:width 1s ease;" data-w="${d.rs}"></div>
+            </div>
+            <div style="font-family:'Space Mono',monospace;font-size:8px;color:var(--violet);width:30px;">${d.rs}%</div>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+  setTimeout(()=>{
+    c.querySelectorAll('[data-w]').forEach(el => { el.style.width = el.dataset.w+'%'; });
+  }, 400);
+}
+
+// ── SCATTER CANVAS ──
+function drawScatter() {
+  const canvas = document.getElementById('scatter-canvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  // axes
+  ctx.strokeStyle = '#1a2a4a';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(40,H-30); ctx.lineTo(W-20,H-30); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(40,H-30); ctx.lineTo(40,10); ctx.stroke();
+
+  // labels
+  ctx.fillStyle = '#6b7fa3';
+  ctx.font = '9px Space Mono';
+  ctx.fillText('ImageNet Acc (%)', W/2-30, H-6);
+  ctx.save(); ctx.translate(12, H/2); ctx.rotate(-Math.PI/2);
+  ctx.fillText('Shift Dataset Acc (%)', -50, 0); ctx.restore();
+
+  // ideal line
+  ctx.strokeStyle = 'rgba(0,229,255,0.2)';
+  ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(40,H-30); ctx.lineTo(W-20,10); ctx.stroke();
+  ctx.setLineDash([]);
+
+  const xMin=65, xMax=90, yMin=20, yMax=90;
+  function toCanvasX(v){ return 40 + (v-xMin)/(xMax-xMin)*(W-60); }
+  function toCanvasY(v){ return H-30 - (v-yMin)/(yMax-yMin)*(H-50); }
+
+  // standard ImageNet models (grey)
+  const standard = [[76,44],[77,47],[78,50],[79,52],[80,54],[81,56],[83,58],[85,61],[87,63],[88,65]];
+  standard.forEach(([x,y]) => {
+    ctx.fillStyle = 'rgba(107,127,163,0.4)';
+    ctx.beginPath(); ctx.arc(toCanvasX(x),toCanvasY(y),4,0,Math.PI*2); ctx.fill();
+  });
+
+  // CLIP models (cyan)
+  const clipModels = [[76.2,68],[78,71],[80,74],[82,77],[85,80]];
+  clipModels.forEach(([x,y],i) => {
+    ctx.fillStyle = i===clipModels.length-1 ? '#00e5ff' : 'rgba(0,229,255,0.7)';
+    ctx.beginPath(); ctx.arc(toCanvasX(x),toCanvasY(y),i===clipModels.length-1?7:5,0,Math.PI*2); ctx.fill();
+    if(i===clipModels.length-1){
+      ctx.fillStyle='rgba(0,0,0,0.8)';
+      ctx.fillText('CLIP',toCanvasX(x)+8,toCanvasY(y)+3);
+      ctx.fillStyle='#00e5ff';
+      ctx.fillText('CLIP',toCanvasX(x)+8,toCanvasY(y)+3);
+    }
+  });
+
+  // legend
+  ctx.fillStyle='rgba(107,127,163,0.6)';
+  ctx.beginPath(); ctx.arc(55,18,4,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#6b7fa3'; ctx.font='9px Space Mono';
+  ctx.fillText('ImageNet models',64,21);
+  ctx.fillStyle='#00e5ff';
+  ctx.beginPath(); ctx.arc(55,32,4,0,Math.PI*2); ctx.fill();
+  ctx.fillText('Zero-Shot CLIP',64,35);
+}
+
+// ── SCALE CANVAS ──
+function drawScale() {
+  const canvas = document.getElementById('scale-canvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  const models = [
+    {name:'RN50', gflops:6.1, err:45, color:'#00e5ff'},
+    {name:'RN101', gflops:9.9, err:42, color:'#00e5ff'},
+    {name:'RN50x4', gflops:21.5, err:38, color:'#9b5de5'},
+    {name:'RN50x16', gflops:75.3, err:35, color:'#ff6b35'},
+    {name:'RN50x64', gflops:265.9, err:30, color:'#00f5a0'},
+  ];
+
+  const xMin=Math.log10(5), xMax=Math.log10(300);
+  const yMin=26, yMax=48;
+  const pad = {l:50,r:20,t:20,b:40};
+  const cW = W-pad.l-pad.r, cH = H-pad.t-pad.b;
+
+  function cx(v){ return pad.l + (Math.log10(v)-xMin)/(xMax-xMin)*cW; }
+  function cy(v){ return pad.t + cH - (v-yMin)/(yMax-yMin)*cH; }
+
+  // grid
+  ctx.strokeStyle = 'rgba(26,42,74,0.6)';
+  ctx.lineWidth = 1;
+  [10,20,30,40,50].forEach(y => {
+    ctx.beginPath(); ctx.moveTo(pad.l,cy(y)); ctx.lineTo(W-pad.r,cy(y)); ctx.stroke();
+    ctx.fillStyle='#6b7fa3'; ctx.font='9px Space Mono';
+    ctx.fillText(y+'%',pad.l-30,cy(y)+3);
+  });
+  [10,50,100].forEach(x => {
+    ctx.beginPath(); ctx.moveTo(cx(x),pad.t); ctx.lineTo(cx(x),H-pad.b); ctx.stroke();
+    ctx.fillStyle='#6b7fa3'; ctx.font='9px Space Mono';
+    ctx.fillText(x+'G',cx(x)-10,H-pad.b+14);
+  });
+
+  // trend line
+  ctx.strokeStyle = 'rgba(0,229,255,0.25)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6,4]);
+  ctx.beginPath(); ctx.moveTo(cx(6),cy(46)); ctx.lineTo(cx(300),cy(29)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // points
+  models.forEach((m,i) => {
+    // glow
+    const grd = ctx.createRadialGradient(cx(m.gflops),cy(m.err),0,cx(m.gflops),cy(m.err),16);
+    grd.addColorStop(0,m.color+'60');
+    grd.addColorStop(1,'transparent');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(cx(m.gflops),cy(m.err),16,0,Math.PI*2); ctx.fill();
+
+    ctx.fillStyle = m.color;
+    ctx.beginPath(); ctx.arc(cx(m.gflops),cy(m.err),7,0,Math.PI*2); ctx.fill();
+
+    ctx.fillStyle = m.color;
+    ctx.font = 'bold 10px Space Mono';
+    ctx.fillText(m.name, cx(m.gflops)+10, cy(m.err)+3);
+  });
+
+  ctx.fillStyle='#6b7fa3'; ctx.font='9px Space Mono';
+  ctx.fillText('Model GFLOPs (log scale)',W/2-40,H-4);
+}
+
+// ── ON SLIDE ENTER ──
+function onSlideEnter(idx) {
+  if(idx===2) buildMatrix();
+  if(idx===3) { animateStats(); animateBars(); }
+  if(idx===4) buildZSBars();
+  if(idx===5) { buildRobustBars(); setTimeout(drawScatter,300); }
+  if(idx===6) setTimeout(drawScale, 200);
+}
+
+// init
+buildMatrix();
+onSlideEnter(0);
+
+// ── FULLSCREEN ──
+const presentBtn = document.getElementById('present-btn');
+
+function enterFullscreen() {
+  const el = document.documentElement;
+  if (el.requestFullscreen) el.requestFullscreen();
+  else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  else if (el.mozRequestFullScreen) el.mozRequestFullScreen();
+  else if (el.msRequestFullscreen) el.msRequestFullscreen();
+}
+
+function exitFullscreen() {
+  if (document.exitFullscreen) document.exitFullscreen();
+  else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  else if (document.mozCancelFullScreen) document.mozCancelFullScreen();
+  else if (document.msExitFullscreen) document.msExitFullscreen();
+}
+
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+}
+
+presentBtn.addEventListener('click', () => {
+  if (isFullscreen()) exitFullscreen();
+  else enterFullscreen();
+});
+
+document.addEventListener('fullscreenchange', updateBtn);
+document.addEventListener('webkitfullscreenchange', updateBtn);
+document.addEventListener('mozfullscreenchange', updateBtn);
+
+function updateBtn() {
+  if (isFullscreen()) {
+    presentBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;">
+        <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
+      </svg>
+      EXIT
+    `;
+    presentBtn.style.background = 'rgba(8,15,30,0.8)';
+    presentBtn.style.color = 'var(--cyan)';
+    presentBtn.style.border = '1px solid var(--cyan)';
+    presentBtn.style.boxShadow = 'none';
+    setTimeout(() => { if (isFullscreen()) presentBtn.style.opacity = '0'; }, 2000);
+  } else {
+    presentBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;">
+        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+      </svg>
+      PRESENT
+    `;
+    presentBtn.style.opacity = '1';
+    presentBtn.style.background = 'var(--cyan)';
+    presentBtn.style.color = '#000';
+    presentBtn.style.border = 'none';
+    presentBtn.style.boxShadow = '0 0 20px rgba(0,229,255,0.5)';
+  }
+}
+
+document.addEventListener('mousemove', () => {
+  if (isFullscreen()) {
+    presentBtn.style.opacity = '1';
+    clearTimeout(window._hideTimer);
+    window._hideTimer = setTimeout(() => {
+      if (isFullscreen()) presentBtn.style.opacity = '0';
+    }, 2500);
+  }
+});
+
+presentBtn.style.transition = 'all 0.2s, opacity 0.5s';
+</script>
+</body>
+</html>
